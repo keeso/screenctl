@@ -3,21 +3,6 @@
 ## Purpose
 定义 `screenctl` 的命令行入口契约、参数解析、统一状态汇总输出、帮助信息、POSIX 流与退出码规范，以及单文件构建、安装与文档交付要求。
 ## Requirements
-### Requirement: 命令行子命令与参数解析
-`screenctl` MUST 支持 `off`、`on`、`toggle`、`nosleep`、`status` 子命令与 `-h`/`--help` 选项；无参数调用时 MUST 默认执行 `toggle`。对于未知子命令、不支持的选项或多余参数，系统 MUST 拒绝执行，向 `stderr` 输出清晰的错误与用法提示，并返回非 0 退出码。
-
-#### Scenario: 无参数执行默认切换内置屏
-- **WHEN** 用户不带任何参数运行 `screenctl`
-- **THEN** 系统按 `screenctl toggle` 语义执行
-
-#### Scenario: 查看命令行帮助
-- **WHEN** 用户执行 `screenctl -h` 或 `screenctl --help`
-- **THEN** 系统向 `stdout` 输出覆盖所有子命令与选项（`off`、`on`、`toggle`、`--no-auto-restore`、`--auto-restore`、`nosleep [on|off|toggle]`、`status`、`-h`/`--help`）的简洁用法说明，并返回退出码 `0`
-
-#### Scenario: 传入非法子命令、互斥选项或无效选项
-- **WHEN** 用户传入未知子命令（如 `screenctl foo`）、互斥选项（如 `screenctl off --auto-restore --no-auto-restore`）、不支持的选项（如 `screenctl on --no-auto-restore`）或无效的 `nosleep` 参数（如 `screenctl nosleep invalid`）
-- **THEN** 系统不执行任何状态变更，向 `stderr` 输出明确错误与用法提示，并返回非 0 退出码
-
 ### Requirement: 统一状态查询（status）
 `screenctl status` MUST 在单次无特权执行中同时向 `stdout` 输出以下信息并返回退出码 `0`：
 1. 内置屏状态（Display ID、是否活动；若当前机器无内置屏或无法检测则明确标示）
@@ -50,4 +35,23 @@
 #### Scenario: README 涵盖安装、用法、sudoers 与风险说明
 - **WHEN** 用户查阅项目根目录 `README.md`
 - **THEN** 文档完整包含构建与安装命令、常用子命令示例、仅放行 `pmset` 特定开关命令的精确 `sudoers` 免密配置示例，以及 CoreGraphics 私有 API 与合盖散热风险说明
+
+### Requirement: 对称功能子命令与显式动作参数解析
+`screenctl` MUST 采用平级对称的功能子命令结构，支持 `builtin <on | off | toggle> [options]`、`nosleep <on | off | toggle>`、`status` 与 `-h`/`--help`；无参数调用 `screenctl` MUST 默认输出帮助信息并返回退出码 `0`。`builtin` 与 `nosleep` 均 MUST 显式传入动作参数 `on`、`off` 或 `toggle`，省略动作参数、传入已移除的旧顶层命令（`on`、`off`、`toggle`）、未知子命令、不支持的选项或多余参数时，系统 MUST 拒绝执行，向 `stderr` 输出清晰的错误与用法提示，并返回非 0 退出码（`2`）。
+
+#### Scenario: 无参数执行默认输出帮助信息
+- **WHEN** 用户不带任何参数运行 `screenctl`
+- **THEN** 系统不修改任何屏幕或电源状态，向 `stdout` 输出完整命令行帮助信息（等价于 `screenctl --help`），并返回退出码 `0`
+
+#### Scenario: 查看命令行帮助
+- **WHEN** 用户执行 `screenctl -h` 或 `screenctl --help`
+- **THEN** 系统向 `stdout` 输出覆盖所有子命令与选项（`builtin <on | off | toggle>`、`--no-auto-restore`、`--auto-restore`、`nosleep <on | off | toggle>`、`status`、`-h`/`--help`）的简洁用法说明，并返回退出码 `0`
+
+#### Scenario: 省略 builtin 或 nosleep 的动作参数被拒绝
+- **WHEN** 用户执行 `screenctl builtin`、`screenctl builtin --no-auto-restore` 或 `screenctl nosleep`
+- **THEN** 系统不执行任何状态变更，向 `stderr` 输出缺少必选动作参数（`on`、`off` 或 `toggle`）的明确错误与用法提示，并返回退出码 `2`
+
+#### Scenario: 传入旧顶层裸命令、非法子命令、互斥选项或无效选项
+- **WHEN** 用户传入已移除的旧顶层命令（如 `screenctl off`、`screenctl on`、`screenctl toggle`）、未知子命令（如 `screenctl foo`）、互斥选项（如 `screenctl builtin off --auto-restore --no-auto-restore`）、不支持的选项（如 `screenctl builtin on --no-auto-restore`）或无效动作参数（如 `screenctl builtin invalid`、`screenctl nosleep invalid`）
+- **THEN** 系统不执行任何状态变更，向 `stderr` 输出明确错误与用法提示（对旧顶层命令额外提示改用 `screenctl builtin <action>`），并返回退出码 `2`
 

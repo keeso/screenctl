@@ -1,86 +1,56 @@
-# screenctl
+# ScreenCtl
 
-面向 Apple Silicon MacBook（macOS 13+）的极简、零依赖、纯手动命令行工具，用于：
+在 Apple Silicon MacBook 上，直接从菜单栏关闭或恢复内置屏、查看外接显示器并控制合盖防休眠。适用于 macOS 13 及以上版本。应用通过系统框架工作，无需安装旧版命令、第三方运行时或常驻特权服务。
 
-1. 在连接外接显示器且保持开盖时，通过会话级配置真正断开或恢复 MacBook 内置屏（而非仅调暗背光）。
-2. 提供独立的合盖防休眠开关（`nosleep`）与统一的屏幕/电源状态查看（`status`）。
+**合盖防休眠会修改全局设置。拔电、退出应用和重启均不能保证恢复正常休眠。合盖装包前，请关闭该开关并确认面板显示「已关闭 · 正常休眠」。**
 
-无菜单栏 UI、无 LaunchAgent、无常驻守护进程、无第三方依赖、无 Xcode 工程。
+## 安装
 
-## 构建与安装
+需要本机的 Xcode Command Line Tools，包含 Swift 编译器和支持 macOS 13 的 SDK。在仓库根目录执行以下命令。
 
-依赖系统自带 Xcode Command Line Tools（`swiftc`）：
-
-```bash
-# 编译生成 ./screenctl
-make build
-
-# 安装到 /usr/local/bin/screenctl（若目录需要管理员权限请使用 sudo make install）
+```sh
 make install
-
-# 卸载 /usr/local/bin/screenctl
-make uninstall
+open "$HOME/Applications/ScreenCtl.app"
 ```
 
-## 常用命令
+首次启动时，点击菜单栏的笔记本图标。应用没有 Dock 图标和独立主窗口。已启用防休眠时显示咖啡杯图标，未知状态显示问号。
 
-`builtin`（内置屏控制）与 `nosleep`（防休眠控制）为两个平级独立的功能模块，动作参数 `on | off | toggle` 均须显式指定；无参数运行 `screenctl` 默认显示帮助信息。
+| 命令 | 用途 |
+| --- | --- |
+| `make build` 或 `make app` | 构建 build/ScreenCtl.app，生成应用图标、本地签名并校验签名 |
+| `make install` 或 `make install-app` | 构建并复制到当前用户的 Applications 目录 |
+| `make test` | 验证开关交互、外接屏筛选、拔线恢复决策和电源状态解析，不修改显示或电源设置 |
+| `make test-switch` | 只检查内置屏控件的首次点击策略、禁用和状态同步，不会实际关屏 |
+| `make uninstall` | 将已安装且标识匹配的应用移入废纸篓。若权限不足，可在 Finder 中操作 |
 
-```bash
-# 查看帮助（无参数默认等价于 --help）
-screenctl
-screenctl --help
+默认使用 ad hoc 本地签名，适合在本机构建使用。可用 `SIGN_IDENTITY` 指定本机已有的签名身份。构建流程不含对外分发公证。更新或卸载前，先在面板关闭登录启动、恢复正常休眠并安全退出，再替换或移除应用。
 
-# 关闭内置屏（需存在至少一块有效活动外接显示器；默认开启一次性拔线自动恢复监听）
-screenctl builtin off
+## 使用
 
-# 关闭内置屏且不启动拔线自动恢复监听
-screenctl builtin off --no-auto-restore
+- **内置屏**。连接且唤醒外接屏后即可关闭内置屏。操作仅修改当前会话的显示配置。没有可用外接屏时，应用禁止关屏。面板显示活动外接屏的分辨率，多屏时附显示 ID。
+- **拔线自动恢复**。默认开启。关闭内置屏后，应用监听显示器重配置、屏幕参数和唤醒，并每 2 秒复查。断开最后一台在位外接屏时会恢复内置屏。外接屏进入待机不会主动触发恢复。若要跳过本次保护，先在面板关闭此选项并确认，恢复内置屏后它会自动重置。
+- **合盖防休眠**。与屏幕开关独立。查询不需要管理员权限。切换时系统按需请求管理员授权，授权对话框可能显示系统工具 osascript。应用仅请求执行固定的 `/usr/bin/pmset -a disablesleep 1` 或 `0`，不保存密码，不修改 sudoers，并在操作后重新读取设置。取消授权后可再次打开面板查看结果。
+- **登录时启动**。默认不注册。若显示「待批准」，点开系统设置中的登录项并批准。若签名或设备管理策略限制登录项注册，仍可手动打开应用。
+- **刷新与退出**。打开面板会刷新状态，也可按 ⌘R。用面板的「退出 ScreenCtl」或面板打开时按 ⌘Q。退出前会检查全局防休眠，开启或未知时可恢复休眠、保留设置或取消。正常退出会恢复本次由应用关闭的内置屏，若恢复或请求的授权失败，应用继续运行。
 
-# 开启内置屏（自动清理之前的一次性监听进程）
-screenctl builtin on
+## 迁移与故障恢复
 
-# 切换内置屏状态
-screenctl builtin toggle
+旧版 CLI 已停止随项目交付。依赖旧子命令的脚本需保留历史版本。迁移前请先用旧工具恢复内置屏，结束旧的拔线监听，并关闭不再需要的防休眠。安装新应用不会删除旧程序、监听进程或已有 sudoers 规则。
 
-# 开启 / 关闭 / 切换合盖防休眠（调用 sudo pmset -a disablesleep 1|0；与 builtin 独立）
-screenctl nosleep on
-screenctl nosleep off
-screenctl nosleep toggle
+应用直接调用 Swift 显示模块，拔线监测随主应用运行。恢复时同一可执行文件以短命子进程建立独立的显示连接并确认激活，没有额外的常驻监听进程、公开命令行接口或网络端口。
 
-# 查看内置屏状态、活动外接显示器、拔线恢复监听及 SleepDisabled 状态（无需 sudo）
-screenctl status
-```
+- 私有 CoreGraphics 符号 CGSConfigureDisplayEnabled 和 CGSGetDisplayList 可能在系统升级后变化。应用检查配置能力，并在会话内保存恢复目标。缺少控制能力时请保持内置屏开启。
+- 应用过滤系统的 unkn/virt 无头占位屏。部分虚拟显示器、扩展坞或切换输入源的外接屏仍可能向系统报告在线。强制退出、进程崩溃和断电也会中止保护。
+- 遇到黑屏，先重新接入并唤醒外接屏，切回正确输入源，再从菜单栏开启内置屏。必要时保存工作后注销或重新启动，以清除会话级显示配置。
+- 如果应用不可用且需紧急恢复休眠，可在终端执行 `sudo /usr/bin/pmset -a disablesleep 0`，再用 `/usr/bin/pmset -g` 检查 SleepDisabled 为 0。
 
-## `sudoers` 精确免密配置（可选）
+## 真机验收
 
-`screenctl nosleep` 会调用 `/usr/bin/sudo` 执行 `/usr/bin/pmset -a disablesleep 1` 或 `0`，默认支持终端交互输入密码（或 Touch ID）。
+请在可接回外接屏、有可靠电源且已保存工作的 MacBook 上进行。以下是手动检查步骤，实际结果需单独记录。
 
-如希望免密执行，建议使用 `visudo` 创建独立规则文件，**仅放行这两条精确命令**（请将 `<your_username>` 替换为你的 macOS 用户名，如 `whoami` 的输出）：
-
-```bash
-sudo visudo -f /etc/sudoers.d/screenctl
-```
-
-填入以下内容并保存：
-
-```sudoers
-<your_username> ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1
-```
-
-保存后可用 `sudo -l` 确认仅放行了上述两条精确命令。
-
-## 安全机制与应急恢复
-
-- **关屏前安全校验**：执行 `screenctl builtin off`（或由 `builtin toggle` 进入关屏分支）前会检查是否存在至少一块处于活动状态、未休眠、分辨率有效且非 macOS 无头虚拟占位屏（`unkn`/`virt`）的真实外接显示器；若不存在则直接拒绝并返回非 0 退出码。
-- **默认开启一次性拔线自动恢复**：`screenctl builtin off`（及 `builtin toggle` 关闭分支）默认在后台派生一次性轻量监听进程（PID 记录于 `/tmp/screenctl-restore.pid`，诊断日志记录于 `/tmp/screenctl-restore.log`），通过无界面的 `NSApplication` 事件循环（带 App Nap 豁免，不影响正常空闲休眠）监听屏幕重配置、显示参数变更、休眠唤醒及 2 秒低频兜底检查，自动过滤 macOS 在外接屏全断开时生成的无头虚拟占位屏（`unkn`/`virt`），并区分外接屏空闲息屏（仍在线、保持待机）与真实拔线。一旦在位真实外接屏数量归零，非阻塞派生独立短命子进程（`--internal-restore-once`）通过全新 SkyLight 连接恢复内置屏，直到确认内置屏真正变为活动状态后才清理 PID 文件并立即退出，绝不常驻。执行 `screenctl builtin on` 时也会自动清理旧监听进程。
-- **会话级配置（`.forSession`）**：所有屏幕状态变更仅对当前会话生效，不会写入永久显示配置。
-- **应急恢复方式**（若因使用 `--no-auto-restore`、虚拟显示器或外接屏切换输入源导致无画面）：
-  1. 重新插回任意外接显示器，在终端执行 `screenctl builtin on`；
-  2. 若已开启远程登录，可通过 SSH 执行 `screenctl builtin on`；
-  3. 长按电源键强制重启，因使用 `.forSession`，重启后内置屏会自动恢复。
-
-## 私有 API 与合盖散热风险说明
-
-- **CoreGraphics 私有 API 风险**：本工具通过 `dlsym` 动态加载 `CGSConfigureDisplayEnabled` 与 `CGSGetDisplayList`。它们属于 macOS 未公开符号，未来 macOS 大版本更新可能变更或移除；符号缺失时 `screenctl` 会明确报错退出而不会崩溃。
-- **合盖防休眠与过热风险（重要）**：macOS 的 `pmset disablesleep`（`SleepDisabled`）为**系统全局开关**（同时作用于 AC Power 与 Battery Power），且跨重启持久，**拔掉电源后不会自动恢复休眠**。在 `nosleep on` 状态下合盖装入背包将导致 MacBook 持续运行、耗尽电量并严重过热；拔电或装包前请务必执行 `screenctl nosleep off` 并通过 `screenctl status` 确认 `SleepDisabled=0`。
+1. 在未安装旧 CLI 的环境启动应用，确认菜单栏只有一个入口、Dock 无图标、没有自动提权。重复打开应用不增加图标。
+2. 无外接屏时确认无法关闭内置屏。接入外接屏后检查分辨率。让其他应用处于前台，打开菜单栏面板后直接单击「内置屏」，确认一次点击即可关屏。切回其他应用，再打开面板单击恢复。重复关屏，让外接屏待机并唤醒，确认没有误恢复。
+3. 连接多台显示器时逐台断开，确认仅最后一台断开时自动恢复。验证默认保护开启时，拔线后重新插回、系统唤醒及短暂重配置不会留下多余恢复任务。
+4. 关闭本次保护并确认提示，在保持外接屏连接时关屏并退出，确认内置屏恢复。重新打开应用检查保护默认开启。
+5. 先取消防休眠授权并检查状态未被误报，再授权开启并检查咖啡杯图标、电池供电告警和退出取消选项。选择恢复休眠并退出，确认系统已恢复正常休眠。
+6. 检查登录启动的注册、待批准、实际重新登录和取消。验收结束后恢复原登录项和电源设置。
